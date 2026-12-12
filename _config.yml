@@ -44,6 +44,7 @@ skip_render:
   - 'admin/**'
   - 'support/**'
   - 'globe-puzzle/**'
+  - 'drilling-tools/**'
   - 'works-guard.js'
   - 'stats.js'
   - 'fs-button.js'

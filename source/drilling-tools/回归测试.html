@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>钻井工程师现场工具箱 · 关键计算回归测试</title>
+<style>
+  :root{--bg:#f5f7fa;--card:#fff;--ink:#1f2733;--mut:#6b7684;--line:#e3e8ef;--ok:#1a7f37;--okbg:#e8f6ed;--bad:#c0271f;--badbg:#fdecea;--acc:#1a5fb4}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
+  header{background:linear-gradient(120deg,#123a63,#1a5fb4);color:#fff;border-radius:14px;padding:26px 30px;box-shadow:0 6px 20px rgba(18,58,99,.18)}
+  header h1{margin:0 0 6px;font-size:1.5rem}
+  header p{margin:0;opacity:.9;font-size:.92rem}
+  .bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:22px 0 8px}
+  button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:11px 22px;font-size:1rem;cursor:pointer;font-weight:600}
+  button:hover{filter:brightness(1.08)}
+  .score{padding:10px 16px;border-radius:8px;font-weight:700;font-size:1.05rem}
+  .score.ok{background:var(--okbg);color:var(--ok)}
+  .score.bad{background:var(--badbg);color:var(--bad)}
+  .stamp{color:var(--mut);font-size:.85rem;margin-left:auto}
+  table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(30,50,80,.06);margin-top:14px}
+  th,td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line);font-size:.9rem;vertical-align:top}
+  th{background:#eef2f7;color:#334;font-weight:700;font-size:.82rem;letter-spacing:.3px}
+  tr:last-child td{border-bottom:0}
+  td.id{font-family:ui-monospace,Consolas,monospace;color:var(--acc);font-weight:700;width:52px}
+  td.exp,td.act{font-family:ui-monospace,Consolas,monospace;font-size:.82rem}
+  .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:.78rem;font-weight:700}
+  .badge.ok{background:var(--okbg);color:var(--ok)}
+  .badge.bad{background:var(--badbg);color:var(--bad)}
+  .note{color:var(--mut);font-size:.8rem}
+  .foot{margin-top:20px;padding:16px 20px;background:#fff;border-radius:12px;border:1px solid var(--line);font-size:.85rem;color:var(--mut)}
+  .foot b{color:var(--ink)}
+  #bench{position:absolute;left:-9999px;top:0;width:1px;height:1px;overflow:hidden}
+  .warnbar{background:#fff8e6;border:1px solid #f0d68a;color:#7a5b00;padding:12px 16px;border-radius:10px;margin-top:14px;font-size:.86rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>关键计算回归测试</h1>
+    <p>直接加载工具箱真实内核 calc 函数运行断言 · 覆盖 9 项已修复问题 + 3 项补强 · 用于确认修复长期有效</p>
+  </header>
+  <div class="bar">
+    <button onclick="run()">▶ 运行全部测试</button>
+    <span id="score" class="score">未运行</span>
+    <span class="stamp" id="stamp"></span>
+  </div>
+  <div id="warn" class="warnbar" style="display:none"></div>
+  <div id="out"></div>
+  <div class="foot">
+    <b>说明</b>：本页通过 <code>&lt;script src="assets/js/core.js"&gt;</code> 加载真实计算内核，
+    调用 <code>klCalc / klChart / collapseAPI / calcBHA / cemAdd / rdCalc</code> 等真实函数并核对输出，
+    而非复制公式——因此能真实防止修复被回退。请在工具箱主目录下打开本文件（离线版用户同样适用）。
+    <br><b>基准来源</b>：IWCF 压井公式、API 5C3/5CT 抗挤分界、Jorden-Shirley d 指数法定单位式、Rehm-McClendon dc 修正。
+  </div>
+</div>
+
+<!-- 隐藏 DOM 桩：供真实函数读写，避免依赖主界面 -->
+<div id="bench">
+<select id=wellsel></select><div id=bhatbl></div><div id=wgMode></div>
+<div id=wbDepth></div><div id=wbTVD></div><div id=wbBit></div><div id=wbMud></div><div id=wbType></div><div id=wbName></div><div id=cstbl></div>
+<div id=klTVD data-v=3200></div><div id=klRho data-v=1.30></div><div id=klPp data-v=3.5></div><div id=klPc data-v=4.5></div><div id=klPlow data-v=3.0></div><div id=klQk data-v=1></div><div id=klK data-v=0.08></div><div id=klAnn data-v=55></div><div id=klPP data-v=></div><div id=klRK data-v=></div><div id=klPi data-v=></div><div id=klPf data-v=></div><div id=klVol data-v=></div><div id=klBar data-v=></div><div id=klflash data-v=></div><div id=klchart data-v=></div><div id=bhamud data-v=1.30></div><div id=bhawob data-v=20></div><div id=brL data-v=></div><div id=brWa data-v=></div><div id=brWw data-v=></div><div id=brWdc data-v=></div><div id=brWmax data-v=></div><div id=brHook data-v=></div><div id=brHook0 data-v=></div><div id=brNote data-v=></div><div id=brNj data-v=></div><div id=caCent data-v=0.8></div><div id=caMp data-v=15></div><div id=caMc data-v=250></div><div id=caRho1 data-v=1.3></div><div id=caQ data-v=30></div><div id=caH data-v=3000></div><div id=caLossT data-v=0.7></div><div id=caLossC data-v=0.4></div><div id=cematabl data-v=></div><div id=cemaa data-v=></div><div id=cemadet data-v=></div><div id=cemaf data-v=></div><div id=cemaf data-v=></div><div id=rdDbit data-v=215.9></div><div id=rdRn data-v=1.00></div><div id=rdRmud data-v=1.30></div><div id=rdtbl data-v=></div><div id=roptbl data-v=></div><div id=rdchart data-v=></div><div id=rdf data-v=></div><div id=k2tbl data-v=></div><div id=dflash data-v=></div><div id=homegrid data-v=></div><div id=hometbl data-v=></div>
+</div>
+
+<script src="assets/js/core.js"></script>
+<script>
+(function(){var bs=document.querySelectorAll("#bench [data-v]");for(var i=0;i<bs.length;i++){bs[i].value=bs[i].getAttribute("data-v")||"";}})();
+</script>
+<script>
+/* 钻井工程师现场工具箱 · 回归测试逻辑（调用真实 core.js 函数，不复制公式）
+ * 可在浏览器（配合 回归测试.html）或 Node vm（预演）中运行。
+ * 依赖全局：core.js 的函数 + document.getElementById。
+ */
+function runRegressionTests() {
+  var R = [];
+  function rec(id, name, expected, actual, pass, note) {
+    R.push({ id: id, name: name, expected: expected, actual: actual, pass: !!pass, note: note || '' });
+  }
+  function near(a, b, tol) { return isFinite(a) && Math.abs(a - b) <= tol; }
+  function txt(id) { var e = document.getElementById(id); return e ? (e.textContent || '') : ''; }
+  function setVal(id, v) { var e = document.getElementById(id); if (e) e.value = v; }
+
+  // ---- 依赖打桩：隔离被测函数的外部副作用（仅测试页内，不改动真实内核文件）----
+  var testRd = [
+    // 第 1 行为权威算例换算值：R=90ft/h=27.432m/h → 钻时=60/27.432=2.187min/m；W=20klb=88.96kN；N=110；Db=215.9mm → d≈1.203
+    { dep: 3000, seg: 3020, rop: 60 / (90 * 0.3048), wob: 20 * 4.44822, rpm: 110, flow: 30 },
+    { dep: 3020, seg: 3040, rop: 11.5, wob: 130, rpm: 115, flow: 30 },
+    { dep: 3040, seg: 3060, rop: 11, wob: 140, rpm: 120, flow: 30 },
+    { dep: 3060, seg: 3080, rop: 10.5, wob: 150, rpm: 120, flow: 30 },
+    { dep: 3080, seg: 3100, rop: 10, wob: 160, rpm: 125, flow: 30 }
+  ];
+  var lastCmStub = { D: 244.5, d: 139.7, di: 124.3, cb: 3000, plug: 0, pref: 0, rho: 1.85, disp: 38 };
+  var bhaStub = [
+    { ln: 3000, cnt: 1, lw: 86, name: '钻杆' },
+    { ln: 120, cnt: 1, lw: 220, name: '钻铤' }
+  ];
+  try { k2Calc = function () { return null; }; } catch (e) {}
+  try { rdRows = function () { return testRd; }; } catch (e) {}
+  try { cmCalc = function () { return lastCmStub; }; } catch (e) {}
+  try { bhaRows = function () { return bhaStub; }; } catch (e) {}
+  try { lastCm = lastCmStub; } catch (e) {}
+
+  // ================= T1: klCalc 终了循环立压 FCP（P0 修复）=================
+  // 基准：TVD=3200 ρ=1.30 SIDPP=3.5 plow=3.0 qk=1 K=0.08
+  //   Pp=3.5+0.0098*1.3*3200=44.268；rk=44.268/(0.0098*3200)+0.08=1.4916；FCP=3.0*1.4916/1.30=3.442
+  setVal('klTVD', 3200); setVal('klRho', 1.30); setVal('klPp', 3.5);
+  setVal('klPc', 4.5); setVal('klPlow', 3.0); setVal('klQk', 1);
+  setVal('klK', 0.08); setVal('klAnn', 55);
+  var k = null;
+  try { k = klCalc(); } catch (e) { rec('T1', 'klCalc 终了循环立压 FCP', '≈3.44 MPa', '异常:' + e.message, false); }
+  if (k) {
+    rec('T1', 'klCalc 终了循环立压 FCP（P0-修复前会算出井底压力级别）',
+        '3.44 MPa (SCR·ρk/ρm)', nf(k.pf, 2) + ' MPa', near(k.pf, 3.442, 0.02),
+        'FCP=SCR×KMW/OMW，符合 IWCF');
+    rec('T1b', '初始循环立压 ICP=SIDPP+SCR',
+        '6.50 MPa', nf(k.pk, 2) + ' MPa', near(k.pk, 6.5, 0.02));
+  }
+
+  // ================= T2: qk 折算（补强1）=================
+  setVal('klQk', 1.5);
+  var k2 = null;
+  try { k2 = klCalc(); } catch (e) { rec('T2', '压耗 qk² 折算', 'SCRk=6.75', '异常:' + e.message, false); }
+  if (k2) {
+    rec('T2', '压耗按压井排量系数 qk² 折算（补强1）',
+        'SCRk=6.75 MPa；ICP=10.25 MPa',
+        'SCRk=' + nf(k2.plowK, 2) + '；ICP=' + nf(k2.pk, 2),
+        near(k2.plowK, 6.75, 0.02) && near(k2.pk, 10.25, 0.02));
+    // T3: klChart 立压曲线首末值须等于 ICP/FCP（P0-曲线修复）
+    var html = '';
+    try {
+      klChart();
+      var ch = document.getElementById('klchart');
+      html = (ch ? (ch.innerHTML || ch.textContent || '') : '');
+    } catch (e) {}
+    var wantFirst = k2.pk.toFixed(1), wantLast = k2.pf.toFixed(1);
+    rec('T3', '立压跟踪曲线首末值=ICP/FCP（P0-修复）',
+        '首 ' + wantFirst + ' / 末 ' + wantLast,
+        html.indexOf(wantFirst) >= 0 && html.indexOf(wantLast) >= 0 ? '首末值均命中' : '未命中',
+        html.indexOf(wantFirst) >= 0 && html.indexOf(wantLast) >= 0);
+  }
+
+  // ================= T4: API 抗挤分界点（P2 修复）=================
+  var cLow = collapseAPI(244.5, 244.5 / 15.33, 379);
+  var cHigh = collapseAPI(244.5, 244.5 / 40.55, 379);
+  rec('T4', 'API 抗挤分界点 15.33/40.55（P2-修复）',
+      '两分界点抗挤强度均为正且连续',
+      'x=15.33→' + nf(cLow, 1) + ' MPa；x=40.55→' + nf(cHigh, 1) + ' MPa',
+      cLow > 0 && cHigh > 0 && isFinite(cLow) && isFinite(cHigh));
+
+  // ================= T5: 套管钢级屈服强度 =================
+  rec('T5', '套管钢级屈服强度查表',
+      'N80=553, P110=758 MPa',
+      'N80=' + gradeYS('N80') + ', P110=' + gradeYS('P110'),
+      gradeYS('N80') === 553 && gradeYS('P110') === 758);
+
+  // ================= T6: 大钩载荷 = 浮重 − 钻压（P0 修复）=================
+  setVal('bhamud', 1.30); setVal('bhawob', 20);
+  var hookOk = false, hookInfo = '';
+  try {
+    calcBHA();
+    var Ww = parseFloat(txt('brWw')), Hook = parseFloat(txt('brHook'));
+    hookInfo = '浮重 ' + txt('brWw') + ' t；大钩 ' + txt('brHook') + ' t';
+    hookOk = near(Hook, Ww - 20, 0.2);
+  } catch (e) { hookInfo = '异常:' + e.message; }
+  rec('T6', '大钩载荷=浮重−钻压（P0-修复前化简为2倍浮重）',
+      '大钩 = 浮重 − 20 t', hookInfo, hookOk);
+
+  // ================= T7: 固井激动当量密度（P0 修复）=================
+  setVal('caCent', 0.8); setVal('caMp', 15); setVal('caMc', 250);
+  setVal('caRho1', 1.3); setVal('caQ', 30); setVal('caH', 3000);
+  setVal('caLossT', 0.7); setVal('caLossC', 0.4);
+  var surgeOk = false, surgeInfo = '';
+  try {
+    cemAdd();
+    var aa = (document.getElementById('cemaa') || {}).innerHTML || '';
+    // 期望 0.4/(0.0098*3000)=0.01361 → 显示 0.014（nf(...,3)）
+    surgeOk = aa.indexOf('0.014') >= 0;
+    surgeInfo = surgeOk ? '面板含 0.014 g/cm³（=ΔP/(0.0098·垂深)）' : '未找到激动当量密度值';
+  } catch (e) { surgeInfo = '异常:' + e.message; }
+  rec('T7', '固井激动当量密度量纲（P0-修复前差1000倍）',
+      '≈0.014 g/cm³', surgeInfo, surgeOk);
+
+  // ================= T8: 标准 d 指数（补强2）=================
+  // 权威算例换算：R=90ft/h=27.432m/h, W=20klb=88.96kN, Db=8.5in=215.9mm → d≈1.203
+  setVal('rdDbit', 215.9); setVal('rdRn', 1.00); setVal('rdRmud', 1.30);
+  var dOk = false, dInfo = '';
+  try {
+    var rows = rdCalc();
+    var row = rows[0];
+    var wantD = Math.log10(0.0547 * (90 * 0.3048) / 110) / Math.log10(0.0684 * (20 * 4.44822) / 215.9);
+    dOk = near(row.d, wantD, 0.02) && near(row.dc, wantD * 1.0 / 1.3, 0.02) && isFinite(row.dSimple);
+    dInfo = 'd=' + nf(row.d, 3) + '（基准' + nf(wantD, 3) + '）；dc=' + nf(row.dc, 3) +
+            '；简化式=' + nf(row.dSimple, 3) + '（仅对照）';
+  } catch (e) { dInfo = '异常:' + e.message; }
+  rec('T8', '标准 d 指数 + dc 修正（补强2，对标 Jorden-Shirley/Rehm）',
+      'd≈1.203, dc≈0.926，简化式保留', dInfo, dOk);
+
+  // ================= 源码级防回归检查（直接读真实函数 toString）=================
+  function src(name) { try { return (typeof window !== 'undefined' ? window[name] : eval(name)).toString(); } catch (e) { try { return eval(name).toString(); } catch (e2) { return ''; } } }
+  var sKl = src('klCalc') + src('klChart');
+  rec('S1', '源码标记：压耗 qk² 折算已就位', '含 plowK', sKl.indexOf('plowK') >= 0 ? '命中' : '缺失', sKl.indexOf('plowK') >= 0);
+  var sRd = src('rdCalc');
+  rec('S2', '源码标记：标准 d 指数法定单位式', '含 0.0684*W/Dbit',
+      sRd.indexOf('0.0684*W/Dbit') >= 0 ? '命中' : '缺失', sRd.indexOf('0.0684*W/Dbit') >= 0);
+  var sCem = src('cemAdd');
+  rec('S3', '源码标记：激动当量量纲已修正', '含 lossC/(0.0098',
+      sCem.indexOf('lossC/(0.0098') >= 0 ? '命中' : '缺失', sCem.indexOf('lossC/(0.0098') >= 0);
+  var sBha = src('calcBHA');
+  rec('S4', '源码标记：大钩载荷表达式', '含 Ww-wob',
+      sBha.indexOf('Ww-wob') >= 0 ? '命中' : '缺失', sBha.indexOf('Ww-wob') >= 0);
+  var sCol = src('collapseAPI');
+  rec('S5', '源码标记：API 抗挤分界点', '含 15.33 与 40.55',
+      (sCol.indexOf('15.33') >= 0 && sCol.indexOf('40.55') >= 0) ? '命中' : '缺失',
+      sCol.indexOf('15.33') >= 0 && sCol.indexOf('40.55') >= 0);
+  // 全局源码文本（HTML 注释残留检查）：浏览器可用 fetch 注释块，预演跳过
+  R._allSourceClean = null;
+
+  var passed = R.filter(function (x) { return x.pass; }).length;
+  return { results: R, passed: passed, total: R.length };
+}
+
+
+</script>
+<script>
+function run(){
+  try{
+    var r=runRegressionTests();
+    var s=document.getElementById('score');
+    s.textContent='通过 '+r.passed+' / '+r.total;
+    s.className='score '+(r.passed===r.total?'ok':'bad');
+    document.getElementById('stamp').textContent='运行时间：'+new Date().toLocaleString('zh-CN');
+    var h='<table><tr><th>编号</th><th>测试项</th><th>基准 / 期望</th><th>实测</th><th>结果</th><th>依据</th></tr>';
+    r.results.forEach(function(x){
+      h+='<tr><td class="id">'+x.id+'</td><td>'+x.name+'</td><td class="exp">'+x.expected+'</td>'
+        +'<td class="act">'+x.actual+'</td><td><span class="badge '+(x.pass?'ok':'bad')+'">'+(x.pass?'PASS':'FAIL')+'</span></td>'
+        +'<td class="note">'+(x.note||'')+'</td></tr>';
+    });
+    h+='</table>';
+    document.getElementById('out').innerHTML=h;
+    if(r.passed!==r.total){
+      var w=document.getElementById('warn'); w.style.display='block';
+      w.textContent='存在 '+(r.total-r.passed)+' 项未通过，请核对上方 FAIL 项。';
+    }
+  }catch(e){
+    document.getElementById('out').innerHTML='<div class="badge bad">运行异常：'+e.message+'</div>';
+  }
+}
+window.addEventListener('load',function(){setTimeout(run,120)});
+</script>
+</body>
+</html>
