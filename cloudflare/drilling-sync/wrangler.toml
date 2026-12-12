@@ -1,0 +1,8 @@
+name = "drilling-sync"
+main = "worker.js"
+compatibility_date = "2026-10-19"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "drilling-tools-db"
+database_id = "fdf581fb-75ee-4d77-a65d-67a1bb624308"

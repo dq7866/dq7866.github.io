@@ -5,11 +5,160 @@
 /* ================= 存储与工具 ================= */
 var LS="dsetk_v1";
 function load(){try{return JSON.parse(localStorage.getItem(LS))||null}catch(e){return null}}
-function save(){try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){flash("dflash","保存失败")}}
+function save(){try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){flash("dflash","保存失败")}try{cloudSchedulePush()}catch(e){}  /* 云同步：防抖推送，失败静默不影响本地保存 */}
 var DB=load();
 if(!DB||!DB.wells||!DB.wells.length){
   DB={cur:0,wells:[newWellObj("示例井（可删除）")]};save();
 }
+
+/* ===== 云同步模块（在线版专用；离线版单文件不含本段）=====
+   设计：save() 保持同步写 localStorage 不变，末尾触发防抖云推送；
+         load() 保持同步读本地不变，启动时异步拉取云端覆盖并重绘。
+         令牌存 localStorage，断网静默降级，绝不阻断本地使用。 */
+var CLOUD_API="https://drilling-sync.dq7866.workers.dev";
+var CLOUD_TK="dsetk_cloud_token";
+var CLOUD_USER="dsetk_cloud_user";
+var CLOUD_SYNCING=false, CLOUD_TIMER=null, CLOUD_LAST_PUSH=0;
+var CLOUD_DIRTY=false, CLOUD_REMOTE_JSON="";  /* 脏标记：本地有未推送变更；远端快照：防止拉取覆盖未推送数据 */
+function cloudToken(){try{return localStorage.getItem(CLOUD_TK)||""}catch(e){return ""}}
+function cloudUser(){try{return localStorage.getItem(CLOUD_USER)||""}catch(e){return ""}}
+function cloudSetSession(token,user){try{if(token){localStorage.setItem(CLOUD_TK,token);localStorage.setItem(CLOUD_USER,user)}else{localStorage.removeItem(CLOUD_TK);localStorage.removeItem(CLOUD_USER)}}catch(e){}}
+function cloudReq(path,method,body){
+  var h={"Content-Type":"application/json"};
+  var t=cloudToken(); if(t)h["Authorization"]="Bearer "+t;
+  return fetch(CLOUD_API+path,{method:method||"GET",headers:h,body:body?JSON.stringify(body):undefined,credentials:"omit"})
+    .then(function(r){return r.json().then(function(j){if(!r.ok||j.ok===false){var e=new Error(j.error||"请求失败");e.status=r.status;throw e}return j})});
+}
+function cloudStatus(msg){
+  var e=document.getElementById("cloudBadge"); if(!e)return;
+  e.textContent=msg||"";
+}
+function cloudSchedulePush(){
+  CLOUD_DIRTY=true;                  /* 标记本地有变更，拉取时不得覆盖 */
+  if(!cloudToken())return;
+  if(CLOUD_TIMER)clearTimeout(CLOUD_TIMER);
+  cloudStatus("待同步…");
+  CLOUD_TIMER=setTimeout(function(){cloudPush()},1500);
+}
+function cloudPush(force){
+  if(!cloudToken())return Promise.resolve(false);
+  if(CLOUD_SYNCING){cloudSchedulePush();return Promise.resolve(false)}  /* 推送中又变更：排一次补推 */
+  CLOUD_SYNCING=true;CLOUD_DIRTY=false;cloudStatus("同步中…");
+  var snapshot=JSON.stringify(DB);
+  return cloudReq("/api/data","POST",DB).then(function(){
+    CLOUD_LAST_PUSH=Date.now();CLOUD_REMOTE_JSON=snapshot;cloudStatus("已同步 ✓");
+    var e=document.getElementById("cloudTime");if(e)e.textContent=new Date().toLocaleTimeString("zh-CN");
+    return true;
+  }).catch(function(err){
+    CLOUD_DIRTY=true;cloudStatus(err.status===401?"登录已过期":"离线（本地已存）");
+    return false;
+  }).then(function(ok){
+    CLOUD_SYNCING=false;
+    if(CLOUD_DIRTY&&cloudToken())cloudPush();  /* 期间有新变更，补推最新 DB */
+    return ok;
+  });
+}
+function cloudPull(apply){
+  if(!cloudToken())return Promise.resolve(false);
+  cloudStatus("拉取中…");
+  return cloudReq("/api/data","GET").then(function(r){
+    var remoteJson=r.data?JSON.stringify(r.data):"";
+    if(r.data&&r.data.wells&&r.data.wells.length){
+      // 本地有未推送变更时不覆盖（避免把刚改的数据拉回旧值）
+      if(apply!==false&&!CLOUD_DIRTY&&remoteJson!==CLOUD_REMOTE_JSON){
+        DB=r.data;if(!DB.cur)DB.cur=0;
+        try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){}
+        try{renderSel()}catch(e){}try{renderAll()}catch(e){}
+      }
+      CLOUD_REMOTE_JSON=remoteJson;
+      cloudStatus("已同步 ✓");
+      var e=document.getElementById("cloudTime");if(e)e.textContent=new Date().toLocaleTimeString("zh-CN");
+    }else{cloudStatus("已同步 ✓");}
+    return true;
+  }).catch(function(err){cloudStatus(err.status===401?"登录已过期":"离线（本地已存）");return false});
+}
+function cloudLogin(){
+  var u=(document.getElementById("cloudUserInput")||{}).value||"";
+  var p=(document.getElementById("cloudPassInput")||{}).value||"";
+  if(!u||!p){cloudFormMsg("请填写账号和密码");return}
+  cloudReq("/api/login","POST",{username:u.trim(),password:p}).then(function(r){
+    cloudSetSession(r.token,r.username);cloudHideForm();
+    CLOUD_DIRTY=false;  /* 刚登录：本地仅为占位数据，允许云端覆盖 */
+    cloudStatus("登录成功");cloudPull(true);
+  }).catch(function(e){cloudFormMsg(e.message||"登录失败")});
+}
+function cloudRegister(){
+  var u=(document.getElementById("cloudUserInput")||{}).value||"";
+  var p=(document.getElementById("cloudPassInput")||{}).value||"";
+  if(!u||!p){cloudFormMsg("请填写账号和密码");return}
+  cloudReq("/api/register","POST",{username:u.trim(),password:p}).then(function(r){
+    cloudSetSession(r.token,r.username);cloudHideForm();
+    cloudStatus("注册成功");
+    // 首次注册：把本地现有数据作为初值上传
+    cloudPush(true);
+  }).catch(function(e){cloudFormMsg(e.message||"注册失败")});
+}
+function cloudLogout(){
+  var t=cloudToken();
+  if(t){cloudReq("/api/logout","POST",{}).catch(function(){})}
+  cloudSetSession("","");cloudStatus("未登录");cloudUpdateBtn();
+}
+function cloudFormMsg(m){var e=document.getElementById("cloudFormMsg");if(e)e.textContent=m||""}
+function cloudShowForm(){
+  var box=document.getElementById("cloudForm");if(!box)return;
+  box.style.display="block";cloudFormMsg("");cloudUpdateBtn();
+}
+function cloudHideForm(){var box=document.getElementById("cloudForm");if(box)box.style.display="none";cloudUpdateBtn()}
+function cloudUpdateBtn(){
+  var b=document.getElementById("btnCloud");if(!b)return;
+  b.title=cloudToken()?("云同步 · "+cloudUser()+"（点击管理）"):"登录以开启多设备云同步";
+  var s=document.getElementById("cloudState");if(s)s.textContent=cloudToken()?cloudUser():"未登录";
+}
+function cloudInitUI(){
+  if(document.getElementById("btnCloud"))return;
+  var top=document.querySelector(".topbar");if(!top)return;
+  // 登录/同步按钮
+  var btn=document.createElement("button");
+  btn.className="icon-btn";btn.id="btnCloud";btn.title="登录以开启多设备云同步";btn.type="button";
+  btn.innerHTML='<svg><use href="#i-database"></use></svg>';
+  btn.onclick=function(){cloudToken()?cloudShowForm():cloudShowForm()};
+  top.insertBefore(btn,document.getElementById("btnTheme"));
+  // 状态角标
+  var badge=document.createElement("span");
+  badge.id="cloudBadge";badge.className="cloud-badge";
+  badge.style.cssText="font-size:11px;color:var(--mut);margin-left:6px;white-space:nowrap";
+  btn.parentNode.insertBefore(badge,btn.nextSibling);
+  // 登录表单（浮层）
+  var form=document.createElement("div");
+  form.id="cloudForm";form.className="cloud-form";
+  form.style.cssText="display:none;position:absolute;right:16px;top:56px;z-index:9999;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;width:300px;box-shadow:0 8px 30px rgba(0,0,0,.18)";
+  form.innerHTML='<div style="font-size:13px;font-weight:600;margin-bottom:10px">多设备云同步</div>'+
+    '<div style="font-size:11px;color:var(--mut);margin-bottom:10px;line-height:1.5">登录后井档案存云端 SQLite，换设备输入同一账号即可继续。密码加密存储，数据按账号隔离。</div>'+
+    '<input id="cloudUserInput" placeholder="账号（3-32位字母数字）" style="width:100%;padding:8px;margin-bottom:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)">'+
+    '<input id="cloudPassInput" type="password" placeholder="密码（至少8位）" style="width:100%;padding:8px;margin-bottom:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)">'+
+    '<div id="cloudFormMsg" style="font-size:11px;color:var(--bad);min-height:16px"></div>'+
+    '<div style="display:flex;gap:8px;margin-top:6px">'+
+    '<button type="button" onclick="cloudLogin()" style="flex:1;padding:8px;border:0;border-radius:6px;background:#0e9384;color:#fff;cursor:pointer">登录</button>'+
+    '<button type="button" onclick="cloudRegister()" style="flex:1;padding:8px;border:0;border-radius:6px;background:var(--mut);color:#fff;cursor:pointer">注册</button>'+
+    '</div>'+
+    '<div id="cloudState" style="font-size:11px;color:var(--mut);margin-top:8px"></div>'+
+    '<div style="display:flex;gap:8px;margin-top:8px">'+
+    '<button type="button" onclick="cloudPush(true)" style="flex:1;padding:6px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font-size:11px">↑ 上传本机</button>'+
+    '<button type="button" onclick="cloudPull(true)" style="flex:1;padding:6px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font-size:11px">↓ 拉取云端</button>'+
+    '<button type="button" onclick="cloudLogout()" style="padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer;font-size:11px">退出</button>'+
+    '</div>'+
+    '<div style="font-size:10px;color:var(--mut);margin-top:8px">最近同步 <span id="cloudTime">—</span></div>'+
+    '<button type="button" onclick="cloudHideForm()" style="position:absolute;right:10px;top:10px;border:0;background:transparent;color:var(--mut);cursor:pointer">✕</button>';
+  (top.parentNode||document.body).appendChild(form);
+  cloudUpdateBtn();
+  // 启动时：已登录则拉取云端；未登录则不打扰
+  if(cloudToken()){
+    cloudPull(true);
+    // 定时同步（每 60 秒）
+    setInterval(function(){if(cloudToken()&&!CLOUD_SYNCING)cloudPull(false)},60000);
+  }
+}
+
 /* 新井对象字段清单（集中维护，新增字段须同步在 ensureV* 迁移链补兼容）：
    base 井基础 / bha 钻具 / recipes 配方 / ledgers 台账 / todo 待办 / stn 套管 /
    rd 钻进记录 / tr 起下钻 / ck 井控 / pipe 管柱 / cmp 对标 / bb 班报 /
