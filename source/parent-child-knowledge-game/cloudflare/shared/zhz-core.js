@@ -241,7 +241,7 @@ async function msgList({ kv, args }) {
 async function msgPost({ kv, args, ip }) {
   const rlKey = 'rl:msg:' + ip;
   if (await kv.get(rlKey)) throw err('rate_limited', '留言太频繁，请稍后再试', 429);
-  await kv.put(rlKey, '1', { expirationTtl: 30 });
+  await kv.put(rlKey, '1', { expirationTtl: 60 });
 
   const nickname = sanitize(args.nickname || args.p_nickname || '', 24) || '匿名';
   const content = sanitize(args.content || args.p_content || '', 300);
