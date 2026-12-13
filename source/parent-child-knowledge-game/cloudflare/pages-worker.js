@@ -12,6 +12,7 @@
 
 import { drawQuestions, buildQidIndex, gradeAnswer, json } from './shared/bank-core.js';
 import { RANK_DIFFS, mergeBoard, publicRow, sortBoard, validateEntry } from './shared/rank-core.js';
+import { handleZhzRequest, zhzHealth } from './shared/zhz-core.js';
 import questionBank from './bank/questions.json' with { type: 'json' };
 
 const QUESTIONS = questionBank;
@@ -76,6 +77,10 @@ export default {
     const { pathname } = url;
 
     if (request.method === 'OPTIONS') return json({}, 204);
+
+    // 知作坊自建后端：站长后台、访问统计、留言、兑换码、IP 规则
+    if (pathname === '/api/zhz-rpc') return handleZhzRequest(request, env);
+    if (pathname === '/api/zhz/health') return json(zhzHealth(env));
 
     // 取题（不下发正确答案）
     if (pathname === '/games/knowledge/api/questions') {

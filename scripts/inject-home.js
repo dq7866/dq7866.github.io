@@ -84,7 +84,7 @@ function contactBlock() {
             '<div style="margin-top:1rem;display:flex;gap:.6rem;flex-wrap:wrap">' +
               '<a class="zhz-btn" href="/board/">去留言板</a>' +
               '<a class="zhz-btn" href="/board/#contact">加微信</a>' +
-              '<a class="zhz-btn" href="https://zhizuofang.app.workbuddy.host/tip.html" target="_blank" rel="noopener">赞赏支持</a>' +
+              '<a class="zhz-btn" href="/board/#contact">赞赏支持</a>' +
             "</div>\n" +
           "</div>\n" +
           '<div class="zhz-qr-wrap">\n' +

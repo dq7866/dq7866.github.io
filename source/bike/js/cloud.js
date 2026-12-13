@@ -60,30 +60,7 @@
     if (window.ZHZBridge && typeof window.ZHZBridge.call === "function") {
       return window.ZHZBridge.call(msg, timeoutMs);
     }
-    boot();
-    return new Promise(function (resolve) {
-      if (failed) { resolve({ ok: false, offline: true, message: "云端通道不可用" }); return; }
-      var waited = 0;
-      (function waitReady() {
-        if (ready) { send(); return; }
-        if (waited >= 6000) { resolve({ ok: false, offline: true, message: "云端通道连接超时" }); return; }
-        waited += 200;
-        setTimeout(waitReady, 200);
-      })();
-      function send() {
-        seq += 1;
-        msg.seq = seq;
-        if (msg.scope === undefined) msg.scope = SCOPE;
-        pending[seq] = {
-          resolve: resolve,
-          timer: setTimeout(function () {
-            if (pending[seq]) { delete pending[seq]; resolve({ ok: false, offline: true, message: "云端响应超时" }); }
-          }, timeoutMs || 12000)
-        };
-        try { iframe.contentWindow.postMessage(msg, ORIGIN); }
-        catch (e) { delete pending[seq]; resolve({ ok: false, offline: true, message: "无法连接云端" }); }
-      }
-    });
+    return Promise.resolve({ ok: false, offline: true, message: "排行榜与云存档尚未迁移，当前为离线模式" });
   }
 
   function enc(s) { return encodeURIComponent(String(s == null ? "" : s)); }

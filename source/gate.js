@@ -54,6 +54,17 @@
   if (window.__ZHZ_GATE__) return;
   window.__ZHZ_GATE__ = true;
 
+  /* 第一阶段：WorkBuddy 门卫登录/额度通道未迁移前，先禁用旧 iframe，
+     避免页面继续请求失效的 zhizuofang.app.workbuddy.host。
+     游戏与工具箱按离线模式运行；登录和额度留到第二阶段。 */
+  window.ZHZBridge = {
+    call: function () { return Promise.resolve({ type: "gate:error", ok: false, offline: true, message: "登录额度通道尚未迁移" }); },
+    ready: function () { return false; },
+    session: function () { return null; },
+    diag: function () { return {}; }
+  };
+  return;
+
   /* ---------------- 配置 ---------------- */
   var IS_DEV = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 

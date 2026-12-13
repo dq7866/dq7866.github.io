@@ -1,14 +1,13 @@
 /* ============================================================
    知作坊 · 站长管理后台
    ------------------------------------------------------------
-   数据全部经门卫域（zhizuofang.app.workbuddy.host）的 bridge.html
-   转发到云端 RPC；后台自身不做任何本地存储（除登录令牌）。
+   第一阶段通过同源 POST `/api/zhz-rpc` 访问 Cloudflare Pages Worker；
+   浏览器本地仅保存会话令牌，业务数据存放在 Cloudflare KV。
    ============================================================ */
 (function () {
   "use strict";
 
-  var ORIGIN = "https://zhizuofang.app.workbuddy.host";
-  var BRIDGE = ORIGIN + "/bridge.html";
+  var ORIGIN = location.origin;
   var TK = "zhz_admin_token";
 
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -69,73 +68,17 @@
      （admin_check 带假令牌必然回 auth 失败，能收到回复即证明链路通），
      收到回复才算真正就绪。返回 Promise<boolean>，登录前先等它。 */
   function probeBridge() {
-    if (probed) return Promise.resolve(true);
-    if (probeP) return probeP;
-    probeP = new Promise(function (resolve) {
-      var settled = false, timer = null;
-      function fail() {
-        if (settled) return; settled = true;
-        setNet("bad", "服务无响应——网络可能拦截了 zhizuofang.app.workbuddy.host，点登录可重连");
-        dropFrame();
-        resolve(false);
-      }
-      timer = setTimeout(fail, PROBE_TIMEOUT);
-      (function trySend() {
-        if (settled) return;
-        if (!frameLoaded) { setTimeout(trySend, 300); return; }   /* 等帧加载完再发 */
-        var s = ++seq;
-        pending[s] = {
-          fn: "admin_check", args: { p_token: "__probe__" },
-          resolve: function () {
-            if (settled) return; settled = true;
-            clearTimeout(timer);
-            probed = true;
-            setNet("ok", "服务已连接");
-            resolve(true);
-          },
-          timer: timer
-        };
-        sendAll();
-      })();
-    });
-    return probeP;
+    probed = true;
+    return Promise.resolve(true);
   }
 
   function ensureBridge() {
-    if (frame) return;
-    if (!document.body) return;
-    try {
-      frame = document.createElement("iframe");
-      frame.setAttribute("aria-hidden", "true");
-      frame.title = "admin-bridge";
-      frame.style.cssText = "position:absolute;width:0;height:0;border:0;left:-9999px;top:0;";
-      frame.onload = function () {
-        frameLoaded = true;
-        clearTimeout(frameWatch);
-        frameWatch = null;
-        setNet("wait", "正在校验服务…");
-        probeBridge();
-      };
-      frame.onerror = function () { setNet("bad", "无法加载桥接服务，请检查网络后重试"); };
-      frame.src = BRIDGE;
-      document.body.appendChild(frame);
-      setNet("wait", "正在连接服务…");
-      clearTimeout(frameWatch);
-      frameWatch = setTimeout(function () {
-        if (frameLoaded) return;
-        setNet("bad", "无法连接服务（网络可能拦截了 zhizuofang.app.workbuddy.host），点登录可重连");
-      }, FRAME_WAIT);
-    } catch (e) { frame = null; }
+    frame = null;
+    frameLoaded = true;
+    probed = true;
+    setNet("ok", "服务已连接");
   }
-  function sendAll() {
-    if (!frame || !frameLoaded || !frame.contentWindow) return;
-    Object.keys(pending).forEach(function (k) {
-      var it = pending[k];
-      try {
-        frame.contentWindow.postMessage({ type: "zhz:rpc", fn: it.fn, args: it.args, scope: "stats", seq: Number(k) }, ORIGIN);
-      } catch (e) {}
-    });
-  }
+  function sendAll() { /* 同源 REST 通道，不再使用 iframe postMessage */ }
   window.addEventListener("message", function (ev) {
     if (ev.origin !== ORIGIN) return;
     var d = ev.data;
@@ -147,15 +90,13 @@
     it.resolve(d);
   });
   function call(fn, args) {
-    return new Promise(function (resolve) {
-      ensureBridge();
-      var s = ++seq;
-      var timer = setTimeout(function () {
-        delete pending[s];
-        resolve({ ok: false, reason: frameLoaded ? "timeout" : "bridge_unreachable" });
-      }, CALL_TIMEOUT);
-      pending[s] = { fn: fn, args: args || {}, resolve: resolve, timer: timer };
-      sendAll();
+    ensureBridge();
+    return fetch("/api/zhz-rpc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fn: fn, args: args || {} })
+    }).then(function (r) { return r.json(); }).catch(function () {
+      return { ok: false, reason: "bridge_unreachable", message: "后台服务暂时不可用" };
     });
   }
 
@@ -198,7 +139,7 @@
       rate_limited: "操作过于频繁，请稍后再试",
       not_allowed: "该函数不在白名单内",
       timeout: "云端响应超时，请重试",
-      bridge_unreachable: "服务连接失败——浏览器可能拦截了 zhizuofang.app.workbuddy.host，请检查网络，或换用 Chrome / Edge 再试"
+      bridge_unreachable: "后台服务暂时不可用，请刷新后重试"
     };
     return m[d.reason] || d.message || "操作失败";
   }
@@ -226,7 +167,7 @@
     probeBridge().then(function (good) {
       if (!good) {
         btn.disabled = false; btn.textContent = "登 录";
-        err.textContent = "服务连接失败——浏览器可能拦截了 zhizuofang.app.workbuddy.host，请检查网络，或换用 Chrome / Edge 再试";
+        err.textContent = "后台服务暂时不可用，请刷新后重试";
         return;
       }
       if (!probed) btn.textContent = "登录中…";

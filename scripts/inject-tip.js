@@ -20,7 +20,7 @@ hexo.extend.filter.register("after_render:html", function (html) {
     "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;" +
     'font-size:13px;line-height:1.8;color:#8a8078">\n' +
     '  本站内容不设门槛、全部免费开放。若它帮到了你，欢迎 ' +
-    '<a href="https://zhizuofang.app.workbuddy.host/tip.html" target="_blank" rel="noopener" ' +
+    '<a href="/board/#contact" ' +
     'style="color:#ff4d00;font-weight:700;text-decoration:none">赞赏支持</a>\n' +
     '</div>\n' +
     '<!-- /zhz-tip -->\n';

@@ -4,11 +4,8 @@
    全站引入一次即可（<script src="/stats.js" defer></script>）。
 
    架构说明：
-     · 云端数据面只放行门卫域（zhizuofang.app.workbuddy.host），
-       dq7866.online 直连会被 CORS 拦，所以这里起一个隐藏 iframe
-       （门卫域的 bridge.html）做代理，用 postMessage 通信。
-     · 服务端能拿到 x-forwarded-for，但实测那是平台侧出口 IP，
-       不一定等于访客真实 IP；因此这里同时直连 https://myip.ipip.net
+     · 第一阶段访问记录经同源 POST `/api/zhz-rpc` 写入 Pages Worker + KV。
+     · Worker 可看到平台侧连接 IP；这里同时直连 https://myip.ipip.net
        取访客公网 IP 与省市运营商，两条通道都记，后台可对照。
      · 任何一步失败都静默跳过——统计绝不影响访客正常浏览。
 
@@ -35,9 +32,7 @@
     try { if (localStorage.getItem("zhz_nostat") === "1") return; } catch (e) {}
     if (navigator.doNotTrack === "1" || window.doNotTrack === "1") return;
 
-    var ORIGIN = "https://zhizuofang.app.workbuddy.host";
     var IS_DEV = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
-    var BRIDGE = ORIGIN + "/bridge.html" + (IS_DEV ? "?dev=1" : "");
 
     /* ---------------- 本地存储小工具 ---------------- */
     function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -81,52 +76,25 @@
       lang: navigator.language || ""
     };
 
-    /* ---------------- 桥接：发消息 / 收回复 ---------------- */
-    var frame = null, frameReady = false, seq = 0, pending = {};
+    /* ---------------- 同源 REST 通道 ---------------- */
+    var seq = 0;
 
-    function ensureBridge() {
-      if (frame) return;
-      try {
-        frame = document.createElement("iframe");
-        frame.setAttribute("aria-hidden", "true");
-        frame.setAttribute("tabindex", "-1");
-        frame.title = "stats-bridge";
-        frame.style.cssText = "position:absolute;width:0;height:0;border:0;left:-9999px;top:0;";
-        frame.onload = function () { frameReady = true; sendAll(); };
-        frame.src = BRIDGE;
-        (document.body || document.documentElement).appendChild(frame);
-      } catch (e) { frame = null; }
-    }
-
-    function sendAll() {
-      if (!frame || !frameReady || !frame.contentWindow) return;
-      Object.keys(pending).forEach(function (k) {
-        var it = pending[k];
-        try {
-          frame.contentWindow.postMessage({
-            type: "zhz:rpc", fn: it.fn, args: it.args, scope: "stats", seq: Number(k)
-          }, ORIGIN);
-        } catch (e) {}
-      });
-    }
-
-    window.addEventListener("message", function (ev) {
-      if (ev.origin !== ORIGIN) return;
-      var d = ev.data;
-      if (!d || typeof d !== "object" || d.type !== "zhz:rpc" || d.seq === undefined) return;
-      var it = pending[d.seq];
-      if (!it) return;
-      delete pending[d.seq];
-      clearTimeout(it.timer);
-      if (it.cb) { try { it.cb(d); } catch (e) {} }
-    });
+    function ensureBridge() { /* 不再加载第三方桥接 iframe */ }
 
     function call(fn, args, cb) {
-      ensureBridge();
-      var s = ++seq;
-      var timer = setTimeout(function () { delete pending[s]; if (cb) cb(null); }, 9000);
-      pending[s] = { fn: fn, args: args, cb: cb, timer: timer };
-      sendAll();
+      seq += 1;
+      var timer = setTimeout(function () { if (cb) cb(null); }, 9000);
+      fetch("/api/zhz-rpc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fn: fn, args: args || {} })
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        clearTimeout(timer);
+        if (cb) cb(d);
+      }).catch(function () {
+        clearTimeout(timer);
+        if (cb) cb(null);
+      });
     }
 
     /* ---------------- 取访客公网 IP 与归属地 ---------------- */
